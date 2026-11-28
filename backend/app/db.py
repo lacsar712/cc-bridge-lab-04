@@ -118,6 +118,30 @@ CREATE TABLE IF NOT EXISTS 装载批 (
   状态 TEXT NOT NULL,
   装载于 TEXT NOT NULL
 );
+
+-- 旁路路线：正证双写第二轨（与铸入账同事务落，供贯验影子联查）
+CREATE TABLE IF NOT EXISTS 铸入正证轨 (
+  编号 TEXT PRIMARY KEY,
+  铸入编号 TEXT NOT NULL UNIQUE,
+  锁定编号 TEXT NOT NULL,
+  证明编号 TEXT NOT NULL,
+  金额 REAL NOT NULL,
+  正证于 TEXT NOT NULL,
+  FOREIGN KEY (铸入编号) REFERENCES 铸入账(编号),
+  FOREIGN KEY (锁定编号) REFERENCES 锁定收据(编号)
+);
+
+-- 旁路路线：半铸影只读归档（不进正轨读集，不并轨充数）
+CREATE TABLE IF NOT EXISTS 半铸归档 (
+  编号 TEXT PRIMARY KEY,
+  铸入编号 TEXT NOT NULL UNIQUE,
+  锁定编号 TEXT NOT NULL,
+  目标交易哈希 TEXT NOT NULL,
+  金额 REAL NOT NULL,
+  资产符号 TEXT NOT NULL,
+  原因 TEXT NOT NULL,
+  归档于 TEXT NOT NULL
+);
 """
 
 

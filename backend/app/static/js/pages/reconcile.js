@@ -36,6 +36,10 @@ async function main() {
   document.getElementById("preview").onclick = async () => {
     const r = await api("/api/reconcile/preview?走廊编号=" + encodeURIComponent(走廊.value));
     prev.textContent = JSON.stringify(r, null, 2);
+    // 成败中文可见：半铸不得并轨充数，读集写明全证通过
+    msg.textContent = r.半铸归档条数
+      ? `结论：${r.结论} · 半铸归档 ${r.半铸归档条数} 条 / ${r.半铸归档合计}，不并轨`
+      : `结论：${r.结论} · 读集=${r.读集}`;
   };
   document.getElementById("run").onclick = async () => {
     try {

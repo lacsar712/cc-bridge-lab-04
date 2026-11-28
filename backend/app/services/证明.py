@@ -34,6 +34,19 @@ def 取(编号: str) -> dict:
         conn.close()
 
 
+def 最近通过证明(锁定编号: str) -> dict | None:
+    """铸入写口唯一的先证依据：最新一条状态=通过 的证明单。"""
+    conn = 连接()
+    try:
+        row = conn.execute(
+            "SELECT * FROM 证明单 WHERE 锁定编号=? AND 状态='通过' ORDER BY 核验于 DESC, 编号 DESC LIMIT 1",
+            (锁定编号,),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def 核验(payload: dict, 核验人: str) -> dict:
     锁定编号 = str(payload.get("锁定编号", "")).strip()
     lock = 锁定服.取(锁定编号)

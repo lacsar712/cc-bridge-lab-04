@@ -1,7 +1,25 @@
 import { api, badge, esc, mountShell } from "../api.js";
 
+async function 查资格(锁定编号) {
+  const box = document.getElementById("资格");
+  if (!锁定编号) {
+    box.textContent = "先填锁定编号，可查是否可铸";
+    return;
+  }
+  try {
+    const d = await api("/api/mints/eligibility?锁定编号=" + encodeURIComponent(锁定编号));
+    box.textContent = `${d.铸入资格} · ${d.说明}`;
+    box.dataset.state = d.铸入资格;
+  } catch (e) {
+    box.textContent = e.message;
+    box.dataset.state = "错误";
+  }
+}
+
 async function refresh() {
-  const ready = (await api("/api/locks")).列表.filter((x) => x.状态 === "已证");
+  const proofs = (await api("/api/proofs")).列表;
+  const 已证集合 = new Set(proofs.filter((p) => p.状态 === "通过").map((p) => p.锁定编号));
+  const ready = (await api("/api/locks")).列表.filter((x) => x.状态 === "已证" && 已证集合.has(x.编号));
   document.getElementById("ready").innerHTML = ready.map((r) => `
     <tr>
       <td><button class="次" data-id="${esc(r.编号)}" data-amt="${esc(r.金额)}" data-asset="${esc(r.资产符号)}">选用</button> ${esc(r.编号)}</td>
@@ -16,8 +34,18 @@ async function refresh() {
       <td>${esc(r.金额)} ${esc(r.资产符号)}</td>
       <td>${badge(r.状态, window.__状态色)}</td>
       <td>${esc(r.铸入于)}</td>
-      <td>${r.状态 === "已铸入" ? `<button class="次" data-void="${esc(r.编号)}">作废</button>` : ""}</td>
+      <td><button class="次" data-check="${esc(r.锁定编号)}">查资格</button> ${r.状态 === "已铸入" ? `<button class="次" data-void="${esc(r.编号)}">作废</button>` : ""}</td>
     </tr>`).join("") || "<tr><td colspan=7>暂无</td></tr>";
+  const archive = (await api("/api/mints/archive")).列表;
+  document.getElementById("归档").innerHTML = archive.map((r) => `
+    <tr>
+      <td>${esc(r.铸入编号)}</td>
+      <td>${esc(r.锁定编号)}</td>
+      <td class="mono">${esc(r.目标交易哈希)}</td>
+      <td>${esc(r.金额)} ${esc(r.资产符号)}</td>
+      <td>${esc(r.原因)}</td>
+      <td>${esc(r.归档于)}</td>
+    </tr>`).join("") || "<tr><td colspan=6>无半铸归档（全证通过集合之外没有脱节行）</td></tr>";
 }
 
 async function main() {
@@ -31,33 +59,46 @@ async function main() {
         <label>金额<input id="金额" type="number" step="0.0001" /></label>
         <button id="go">记账</button>
       </div>
+      <p class="提示" id="资格" data-state="">先填锁定编号，可查是否可铸</p>
       <p class="提示" id="msg"></p>
     </div>
     <div class="panel"><h2>已证待铸</h2>
       <table><thead><tr><th>锁定</th><th>走廊</th><th>金额</th></tr></thead><tbody id="ready"></tbody></table>
     </div>
-    <div class="panel"><h2>铸入账</h2>
+    <div class="panel"><h2>铸入账（读集=全证通过集合）</h2>
       <table><thead><tr><th>编号</th><th>锁定</th><th>目标哈希</th><th>金额</th><th>状态</th><th>时间</th><th>操作</th></tr></thead><tbody id="tb"></tbody></table>
+    </div>
+    <div class="panel"><h2>半铸归档（只读旁路，不并轨）</h2>
+      <table><thead><tr><th>铸入编号</th><th>锁定</th><th>目标哈希</th><th>金额</th><th>归档原因</th><th>归档于</th></tr></thead><tbody id="归档"></tbody></table>
     </div>`;
+  const 锁号 = document.getElementById("锁定编号");
+  锁号.addEventListener("change", () => 查资格(锁号.value.trim()));
   document.getElementById("ready").onclick = (ev) => {
     const btn = ev.target.closest("button[data-id]");
     if (!btn) return;
-    锁定编号.value = btn.dataset.id;
+    锁号.value = btn.dataset.id;
     金额.value = btn.dataset.amt;
-  };
-  document.getElementById("go").onclick = async () => {
-    try {
-      await api("/api/mints", { method: "POST", body: { 锁定编号: 锁定编号.value, 目标交易哈希: 哈希.value, 金额: Number(金额.value) } });
-      msg.textContent = "铸入已记账";
-      await refresh();
-    } catch (e) { msg.textContent = e.message; }
+    查资格(btn.dataset.id);
   };
   document.getElementById("tb").onclick = async (ev) => {
+    const check = ev.target.closest("button[data-check]");
+    if (check) {
+      锁号.value = check.dataset.check;
+      await 查资格(check.dataset.check);
+      return;
+    }
     const btn = ev.target.closest("button[data-void]");
     if (!btn) return;
     try {
       await api("/api/mints/void", { method: "POST", body: { 编号: btn.dataset.void, 原因: "页面作废" } });
       msg.textContent = "已作废";
+      await refresh();
+    } catch (e) { msg.textContent = e.message; }
+  };
+  document.getElementById("go").onclick = async () => {
+    try {
+      await api("/api/mints", { method: "POST", body: { 锁定编号: 锁号.value, 目标交易哈希: 哈希.value, 金额: Number(金额.value) } });
+      msg.textContent = "铸入已记账（已双写正证轨）";
       await refresh();
     } catch (e) { msg.textContent = e.message; }
   };

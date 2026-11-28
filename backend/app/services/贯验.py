@@ -33,11 +33,14 @@ def _合计(conn, 走廊编号: str) -> tuple[float, float, float]:
         "SELECT COALESCE(SUM(金额),0) AS s FROM 锁定收据 WHERE 走廊编号=?",
         (走廊编号,),
     ).fetchone()["s"]
+    # 影子联查：铸入账 ⋈ 铸入正证轨 ⋈ 通过证明，只认全证通过那部分
     mint_sum = conn.execute(
         """
         SELECT COALESCE(SUM(m.金额),0) AS s
         FROM 铸入账 m
         JOIN 锁定收据 l ON l.编号 = m.锁定编号
+        JOIN 铸入正证轨 t ON t.铸入编号 = m.编号
+        JOIN 证明单 p ON p.锁定编号 = m.锁定编号 AND p.状态='通过'
         WHERE l.走廊编号=? AND m.状态='已铸入'
         """,
         (走廊编号,),
@@ -54,15 +57,34 @@ def _合计(conn, 走廊编号: str) -> tuple[float, float, float]:
     return float(lock_sum), float(mint_sum), float(refund_sum)
 
 
+def _半铸影合计(conn, 走廊编号: str) -> tuple[int, float]:
+    row = conn.execute(
+        """
+        SELECT COUNT(*) AS c, COALESCE(SUM(a.金额),0) AS s
+        FROM 半铸归档 a
+        JOIN 锁定收据 l ON l.编号 = a.锁定编号
+        WHERE l.走廊编号=?
+        """,
+        (走廊编号,),
+    ).fetchone()
+    return int(row["c"]), float(row["s"])
+
+
 def 执行(走廊编号: str, 业务日: str | None = None) -> dict:
     走廊服.取(走廊编号)
     业务日 = (业务日 or 今日()).strip()
     公差 = 规.浮值("贯验差额公差", 0.01)
+    # 先把历史半铸影进只读归档，再跑影子联查，保证半铸不被并轨
+    from app.services import 铸入 as 铸入服
+    铸入服.同步半铸归档()
     conn = 连接()
     try:
         lock_s, mint_s, refund_s = _合计(conn, 走廊编号)
+        半铸条数, 半铸金额 = _半铸影合计(conn, 走廊编号)
         差额 = round(lock_s - mint_s - refund_s, 6)
         结论 = "对齐" if abs(差额) <= 公差 else "落差"
+        if 半铸条数:
+            结论 = "落差"
         编号 = "RC-" + uuid.uuid4().hex[:8].upper()
         conn.execute(
             "INSERT INTO 贯验报告(编号, 走廊编号, 业务日, 锁定合计, 铸入合计, 回退合计, 差额, 结论, 生成于) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -71,24 +93,36 @@ def 执行(走廊编号: str, 业务日: str | None = None) -> dict:
         conn.commit()
     finally:
         conn.close()
-    return 取(编号)
+    out = 取(编号)
+    out["半铸归档条数"] = 半铸条数
+    out["半铸归档合计"] = 半铸金额
+    return out
 
 
 def 预览(走廊编号: str) -> dict:
     走廊服.取(走廊编号)
+    from app.services import 铸入 as 铸入服
+    铸入服.同步半铸归档()
     conn = 连接()
     try:
         lock_s, mint_s, refund_s = _合计(conn, 走廊编号)
+        半铸条数, 半铸金额 = _半铸影合计(conn, 走廊编号)
     finally:
         conn.close()
     差额 = round(lock_s - mint_s - refund_s, 6)
     公差 = 规.浮值("贯验差额公差", 0.01)
+    结论 = "对齐" if abs(差额) <= 公差 else "落差"
+    if 半铸条数:
+        结论 = "落差"
     return {
         "走廊编号": 走廊编号,
         "锁定合计": lock_s,
         "铸入合计": mint_s,
         "回退合计": refund_s,
         "差额": 差额,
-        "结论": "对齐" if abs(差额) <= 公差 else "落差",
+        "结论": 结论,
         "公差": 公差,
+        "半铸归档条数": 半铸条数,
+        "半铸归档合计": 半铸金额,
+        "读集": "全证通过集合（影子联查：铸入账⋈正证轨⋈通过证明）",
     }

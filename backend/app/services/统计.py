@@ -18,7 +18,13 @@ def 概览() -> dict:
             "锁定已铸": c("SELECT COUNT(*) FROM 锁定收据 WHERE 状态='已铸'"),
             "锁定回退": c("SELECT COUNT(*) FROM 锁定收据 WHERE 状态='超时回退'"),
             "证明通过": c("SELECT COUNT(*) FROM 证明单 WHERE 状态='通过'"),
-            "铸入条数": c("SELECT COUNT(*) FROM 铸入账 WHERE 状态='已铸入'"),
+            "铸入条数": c(
+                "SELECT COUNT(*) FROM 铸入账 m "
+                "JOIN 铸入正证轨 t ON t.铸入编号=m.编号 "
+                "JOIN 证明单 p ON p.锁定编号=m.锁定编号 AND p.状态='通过' "
+                "WHERE m.状态='已铸入'"
+            ),
+            "半铸归档": c("SELECT COUNT(*) FROM 半铸归档"),
             "回退待办": c("SELECT COUNT(*) FROM 回退匣 WHERE 状态='待回退'"),
             "贯验落差": c("SELECT COUNT(*) FROM 贯验报告 WHERE 结论='落差'"),
         }
@@ -34,7 +40,7 @@ def 走廊水位() -> list[dict]:
             SELECT c.编号, c.名称, c.状态,
               (SELECT COUNT(*) FROM 锁定收据 l WHERE l.走廊编号=c.编号) AS 锁定数,
               (SELECT COALESCE(SUM(金额),0) FROM 锁定收据 l WHERE l.走廊编号=c.编号) AS 锁定金额,
-              (SELECT COUNT(*) FROM 铸入账 m JOIN 锁定收据 l ON l.编号=m.锁定编号 WHERE l.走廊编号=c.编号 AND m.状态='已铸入') AS 铸入数
+              (SELECT COUNT(*) FROM 铸入账 m JOIN 铸入正证轨 t ON t.铸入编号=m.编号 JOIN 锁定收据 l ON l.编号=m.锁定编号 WHERE l.走廊编号=c.编号 AND m.状态='已铸入') AS 铸入数
             FROM 走廊 c
             ORDER BY c.编号
             """

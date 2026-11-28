@@ -204,6 +204,17 @@ def api_mints(request: web.Request):
 
 
 @_safe
+def api_mint_eligibility(request: web.Request):
+    q = request.rel_url.query
+    return 铸入服.资格(str(q.get("锁定编号", "")))
+
+
+@_safe
+def api_mint_archive(request: web.Request):
+    return {"列表": 铸入服.归档列表(request.rel_url.query.get("锁定编号"))}
+
+
+@_safe
 def api_mint_add(request: web.Request, body: dict):
     return 铸入服.记账(body)
 
@@ -271,6 +282,8 @@ def api_help(request: web.Request):
 
 def 创建应用() -> web.Application:
     确保种子()
+    # 旁路校准：历史正证行回填正证轨，半铸影只进只读归档（幂等）
+    铸入服.同步半铸归档并回填()
     app = web.Application()
     app.router.add_get("/", 首页)
     app.router.add_get("/login", 登录页)
@@ -292,6 +305,8 @@ def 创建应用() -> web.Application:
     app.router.add_get("/api/proofs", api_proofs)
     app.router.add_post("/api/proofs/verify", api_proof_verify)
     app.router.add_get("/api/mints", api_mints)
+    app.router.add_get("/api/mints/eligibility", api_mint_eligibility)
+    app.router.add_get("/api/mints/archive", api_mint_archive)
     app.router.add_post("/api/mints", api_mint_add)
     app.router.add_post("/api/mints/void", api_mint_void)
     app.router.add_get("/api/refunds", api_refunds)
